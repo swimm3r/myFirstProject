@@ -87,10 +87,10 @@ def show_gateway_status():
 
     xbmcgui.Dialog().ok(
         'TorrentioTV - Gateway / Worker',
-        f'Gateway: {gateway_state}\\n'
-        f'Worker: {worker_state}\\n'
-        f'Session: {session}\\n'
-        f'Peers: {peers}\\n'
+        f'Gateway: {gateway_state}\n'
+        f'Worker: {worker_state}\n'
+        f'Session: {session}\n'
+        f'Peers: {peers}\n'
         f'Active streams: {active_streams}'
     )
 
