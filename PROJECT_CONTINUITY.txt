@@ -567,3 +567,31 @@ Validation limitations:
   environment. No claim of receiver compatibility or native playback success
   is made from static source creation alone.
 - No Gateway/Worker/Kodi files were changed. No torrent session was started.
+
+
+13. SPLIT GATEWAY AND WORKER HOSTS / KODI SERVER URL (2026-12-28)
+Branch: feature/separate-gateway-worker-hosts
+Base: latest main at branch creation (branch created from `main`).
+
+Requested topology:
+- Computer A: Node.js Gateway (port 4000).
+- Computer B: WebTorrent Worker (port 4001).
+- Kodi add-on: connects only to the Gateway; the Gateway proxies all Worker API and video requests. Kodi must not connect directly to Worker because playback URLs and API lifecycle are Gateway-owned.
+
+Changes in this branch:
+- `server/downloader/worker.js`: Worker bind address and port now come from `WORKER_HOST` / `WORKER_PORT`; defaults are `0.0.0.0` and `4001` to support a remote Gateway.
+- `server/gateway/server.js`: replaces hard-coded loopback Worker host with `WORKER_URL` (default `http://127.0.0.1:4001`); validates HTTP(S); both Worker API calls and the byte-range video proxy use that URL.
+- Kodi add-on: keeps one Gateway address setting, improves URL parsing (scheme, explicit port and IPv6 host), and labels the setting as Gateway IP/URL. No Worker IP setting is added to Kodi intentionally: Gateway is the sole Kodi-facing endpoint and owns the Worker connection.
+- `settings.xml`: clarifies the Gateway address setting label.
+- `README.md`: documents same-host and split-host deployments, environment variables, network ports and security boundary.
+
+Security note: Worker endpoints currently have no authentication. In split-host mode, firewall TCP 4001 so only the Gateway host can connect; never expose it to the internet. Gateway port 4000 should remain on a trusted LAN unless authentication is added.
+
+Validation status:
+- Source inspection confirmed the old Gateway hard-coded `127.0.0.1:4001` in both API calls and the HTTP video proxy, and the Worker listened only on loopback.
+- JavaScript syntax parsing passed for both `server/downloader/worker.js` and `server/gateway/server.js` using a V8 parser. This is equivalent to a syntax-only check, not a runtime test.
+- Reviewed the branch diff against main: six files changed; branch is 6 commits ahead and 0 behind.
+- Kodi Python syntax compilation and XML parser validation were not run in this environment.
+- No live two-computer, Kodi or WebTorrent playback test has been performed. Do not claim end-to-end playback is verified.
+
+Deployment reminder: install Node dependencies on both Gateway and Worker computers. Install only the Kodi ZIP on the Kodi device. Set `WORKER_URL` on Gateway and configure Gateway IP/URL in Kodi. User performs all merges; assistant must not merge.

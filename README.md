@@ -47,7 +47,7 @@ Three pieces make up the application:
 flowchart LR
     U["You"] --> K["Kodi<br/>TorrentioTV add-on"]
     K <-->|"JSON API + HTTP video"| G["Node.js Gateway<br/>port 4000"]
-    G <-->|"Local worker API"| W["WebTorrent Worker<br/>127.0.0.1:4001"]
+    G <-->|"HTTP worker API (WORKER_URL)"| W["WebTorrent Worker<br/>LAN IP:4001"]
     W <-->|"Peer-to-peer"| P["Torrent peers"]
     G <-->|"Metadata / streams / subtitles"| E["External catalog services"]
     W --> R[("RAM-backed chunk store")]
@@ -62,7 +62,7 @@ flowchart LR
 | **Gateway** | Public-facing API for Kodi, metadata and stream discovery, subtitle lookup, in-memory caches, playback control and HTTP video proxy |
 | **Worker** | WebTorrent lifecycle, torrent/file selection, RAM-backed piece storage, pre-buffering, rolling download window and byte-range streaming |
 
-The gateway listens on **port 4000** and the worker listens on **127.0.0.1:4001**. The worker is intentionally bound to loopback: Kodi talks to the gateway, not directly to the worker.
+The gateway listens on **0.0.0.0:4000**. The worker listens on **0.0.0.0:4001** by default so a gateway on another computer can reach it. The gateway target is configurable with `WORKER_URL`; Kodi talks only to the gateway, not directly to the worker.
 
 ## What it does
 
@@ -203,17 +203,17 @@ Open the first terminal in the `server/` directory:
 node --expose-gc downloader/worker.js
 ```
 
-The worker listens on `127.0.0.1:4001`. It is an internal service and should not need to be exposed to the LAN.
+By default, the worker listens on `0.0.0.0:4001` so it can accept requests from a separate gateway computer. Override the bind address/port with `WORKER_HOST` and `WORKER_PORT`.
 
 ### 4. Start the gateway
 
-Open a second terminal, also in the `server/` directory:
+If Gateway and Worker run on different computers, start the Gateway with the Worker computer's LAN address:
 
 ```bash
-node gateway/server.js
+WORKER_URL=http://192.168.1.60:4001 node gateway/server.js
 ```
 
-The gateway listens on `0.0.0.0:4000`, making it reachable from Kodi on the local network.
+Replace `192.168.1.60` with the Worker computer's fixed/reserved LAN IP. If both processes run on the same computer, omit `WORKER_URL`; the default `http://127.0.0.1:4001` is used. The Gateway listens on `0.0.0.0:4000`, making it reachable from Kodi.
 
 ### 5. Install the Kodi add-on
 
@@ -236,7 +236,7 @@ Open **TorrentioTV → Settings** in Kodi.
 
 | Setting | Description |
 |---|---|
-| Server IP Address | IP address or hostname of the machine running the gateway |
+| Gateway Server IP / URL | IP address or URL of the computer running the Gateway (port 4000 by default) |
 | Enable debug information on display | Enables the optional live diagnostics overlay |
 | Individual debug fields | Choose which playback, speed, peer, RAM, buffer and graph values appear in the overlay |
 
@@ -248,7 +248,92 @@ Example:
 192.168.1.50
 ```
 
-Use the actual LAN address of your server, not `127.0.0.1`, unless Kodi and the gateway run on the same device.
+Use the actual LAN address of the Gateway computer, not `127.0.0.1`, unless Kodi and the Gateway run on the same device. The Worker address is configured on the Gateway through `WORKER_URL`; Kodi does not connect to the Worker directly.
+
+
+### Start commands to reuse later
+
+The following commands assume you have cloned the repository and installed dependencies in `server/`. Keep the IP addresses reserved in your router (DHCP reservation) or configure static LAN addresses so they do not change.
+
+**Linux / Raspberry Pi / macOS — same computer (Worker + Gateway):**
+
+Terminal 1:
+```bash
+cd myFirstProject/server
+npm install
+node --expose-gc downloader/worker.js
+```
+
+Terminal 2:
+```bash
+cd myFirstProject/server
+npm install
+node gateway/server.js
+```
+
+**Linux — two computers:**
+
+Worker computer (replace/adjust the project path as needed):
+```bash
+cd myFirstProject/server
+npm install
+WORKER_HOST=0.0.0.0 WORKER_PORT=4001 node --expose-gc downloader/worker.js
+```
+
+Gateway computer (replace the example address with the Worker computer's LAN IP):
+```bash
+cd myFirstProject/server
+npm install
+WORKER_URL=http://192.168.1.60:4001 node gateway/server.js
+```
+
+**Windows PowerShell — two computers:**
+
+Worker computer:
+```powershell
+cd .\myFirstProject\server
+npm install
+$env:WORKER_HOST = "0.0.0.0"
+$env:WORKER_PORT = "4001"
+node --expose-gc .\downloader\worker.js
+```
+
+Gateway computer:
+```powershell
+cd .\myFirstProject\server
+npm install
+$env:WORKER_URL = "http://192.168.1.60:4001"
+node .\gateway\server.js
+```
+
+In Kodi, open **Add-ons → My add-ons → Video add-ons → TorrentioTV → Configure** and set **Gateway Server IP / URL** to the Gateway computer, for example `192.168.1.50:4000`. Do not enter the Worker IP in Kodi. The Gateway uses `WORKER_URL` to reach the Worker and proxies both API and video traffic.
+
+**Ports / firewall checklist:**
+- TCP **4000**: allow Kodi devices to connect to the Gateway computer.
+- TCP **4001**: allow only the Gateway computer to connect to the Worker computer. The Worker API has no authentication; never expose this port to the internet.
+- Allow outbound internet access from the Worker for peer-to-peer torrent connections and from the Gateway for metadata/subtitle services.
+
+**Restart after closing a terminal:** these commands run in the foreground. If the terminal closes or the computer reboots, the process stops. For a permanent installation, configure the Worker and Gateway as operating-system services (for example, systemd on Linux) and enable them at boot. Keep the Worker and Gateway running; start the Worker before the Gateway.
+
+### Separate Gateway and Worker computers
+
+On the **Worker** computer, install `server/` dependencies and start the Worker:
+
+```bash
+cd server
+npm install
+WORKER_HOST=0.0.0.0 WORKER_PORT=4001 node --expose-gc downloader/worker.js
+```
+
+On the **Gateway** computer, install the same server dependencies and start only the Gateway:
+
+```bash
+cd server
+npm install
+WORKER_URL=http://192.168.1.60:4001 node gateway/server.js
+```
+
+Replace `192.168.1.60` with the Worker's LAN IP. Reserve it in DHCP or configure a static address. Allow inbound TCP 4001 on the Worker computer **only from the Gateway computer's IP**; the Worker API has no authentication and must not be exposed to the public internet. Allow TCP 4000 from Kodi devices to the Gateway. Kodi needs only the Gateway IP/URL because all API and video traffic is proxied through it.
 
 ## Using TorrentioTV
 
@@ -324,7 +409,7 @@ The gateway exposes these Kodi-facing routes:
 | POST | `/api/stop` | Stop playback and release resources |
 | GET / HEAD | `/video.mkv` | Proxy the worker's byte-range video stream |
 
-The worker's internal endpoints are served on loopback port **4001**. They are implementation details for the gateway/worker connection, not the Kodi client API.
+The worker's internal endpoints are served on **port 4001** and, by default, bind to `0.0.0.0` so a Gateway on another computer can reach them. They are implementation details for the Gateway/Worker connection, not the Kodi client API. Restrict this port with the Worker computer's firewall so only the Gateway can connect.
 
 ## Configuration and operational notes
 
@@ -336,7 +421,7 @@ This is a RAM-first design, **not a promise that the entire application performs
 
 ### Keep the worker private
 
-The gateway listens on all interfaces; the worker binds to loopback. The current gateway API does not implement authentication. Run it only on a trusted network and do not expose port 4000 directly to the public internet without adding an appropriate access-control layer.
+The Gateway listens on all interfaces on TCP port 4000. The Worker also binds to all interfaces by default on TCP port 4001 so a remote Gateway can connect. The Worker API has no authentication: restrict inbound TCP 4001 at the Worker firewall to the Gateway computer's IP only. Keep the Gateway on a trusted LAN and do not expose either service directly to the public internet without adding appropriate access controls.
 
 ### Keep the deployed files in sync
 
