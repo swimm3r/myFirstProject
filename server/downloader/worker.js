@@ -731,6 +731,9 @@ app.get('/status', (req, res) => {
   res.json({ ...diagnostics, speedKB: Math.round((diagnostics.downloadBytesPerSecond || 0) / 1024), ramMB: rssMB });
 });
 
-app.listen(4001, '127.0.0.1', () => {
-  console.log('[WORKER] Ruleaza 100% in RAM pe 127.0.0.1:4001 (0 bytes pe SSD)');
+const WORKER_HOST = process.env.WORKER_HOST || '0.0.0.0';
+const WORKER_PORT = Number(process.env.WORKER_PORT || 4001);
+
+app.listen(WORKER_PORT, WORKER_HOST, () => {
+  console.log(`[WORKER] Ruleaza in RAM pe ${WORKER_HOST}:${WORKER_PORT} (0 bytes pe SSD)`);
 });
