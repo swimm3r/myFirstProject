@@ -28,9 +28,15 @@ process.on('unhandledRejection', (err) => {
   console.error('[GATEWAY] Unhandled Rejection:', err);
 });
 
-const WORKER_HOST = '127.0.0.1';
-const WORKER_PORT = 4001;
-const WORKER_URL = `http://${WORKER_HOST}:${WORKER_PORT}`;
+// Set WORKER_URL to the worker machine's LAN address, e.g. http://192.168.1.60:4001.
+// Keep port 4001 reachable only from this gateway (use a firewall; no auth is built in).
+const WORKER_URL = (process.env.WORKER_URL || 'http://127.0.0.1:4001').replace(/\/+$/, '');
+try {
+  const parsedWorkerUrl = new URL(WORKER_URL);
+  if (!['http:', 'https:'].includes(parsedWorkerUrl.protocol)) throw new Error('Unsupported protocol');
+} catch (err) {
+  throw new Error(`Invalid WORKER_URL: ${WORKER_URL} (${err.message})`);
+}
 
 const CINEMETA_URL = 'https://v3-cinemeta.strem.io';
 const TORRENTIO_URL = 'https://torrentio.strem.fun/sort=seeders';
@@ -415,15 +421,14 @@ app.all('/video.mkv', (req, res) => {
 
   const proxyStarted = Date.now();
   let proxyBytes = 0;
+  const upstreamStreamUrl = new URL('/raw-stream', `${WORKER_URL}/`);
   const options = {
-    hostname: WORKER_HOST,
-    port: WORKER_PORT,
-    path: '/raw-stream',
     method: req.method,
     headers: req.headers.range ? { Range: req.headers.range } : {}
   };
 
-  const proxyReq = http.request(options, (proxyRes) => {
+  const request = upstreamStreamUrl.protocol === 'https:' ? require('https').request : http.request;
+  const proxyReq = request(upstreamStreamUrl, options, (proxyRes) => {
     gatewayLog('STREAM_UPSTREAM_HEADERS', { status: proxyRes.statusCode, range: req.headers.range || null, contentLength: proxyRes.headers['content-length'] || null, contentRange: proxyRes.headers['content-range'] || null });
     proxyRes.on('data', chunk => { proxyBytes += chunk.length; });
     proxyRes.on('end', () => gatewayLog('STREAM_UPSTREAM_END', { bytes: proxyBytes, durationMs: Date.now() - proxyStarted }));
@@ -456,5 +461,5 @@ app.all('/video.mkv', (req, res) => {
 });
 
 app.listen(4000, '0.0.0.0', () => {
-  console.log('[GATEWAY] Asculta pe portul 4000 (100% RAM mode)');
+  console.log(`[GATEWAY] Asculta pe 0.0.0.0:4000; worker=${WORKER_URL}`);
 });
