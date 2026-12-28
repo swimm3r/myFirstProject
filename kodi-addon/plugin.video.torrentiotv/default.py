@@ -46,6 +46,55 @@ def http_get_json(url, timeout=6):
         return None
 
 
+
+def show_gateway_status():
+    """Port the Solo2 prototype's Gateway/Worker diagnostic into Kodi."""
+    server = get_server_url()
+    result_queue = queue.Queue(maxsize=1)
+
+    def request_status():
+        result_queue.put(http_get_json(f'{server}/api/status', timeout=4))
+
+    progress = xbmcgui.DialogProgress()
+    progress.create('TorrentioTV', 'Checking Gateway and Worker...')
+    threading.Thread(target=request_status, daemon=True).start()
+
+    started = time.time()
+    result = None
+    while time.time() - started < 5:
+        if progress.iscanceled():
+            break
+        try:
+            result = result_queue.get(timeout=0.2)
+            break
+        except queue.Empty:
+            progress.update(0, 'Waiting for Gateway status...')
+    progress.close()
+
+    if not result:
+        xbmcgui.Dialog().ok(
+            'TorrentioTV - Gateway check failed',
+            'Could not read /api/status. Check the Gateway URL and make sure the Gateway is running.'
+        )
+        return
+
+    worker = result.get('worker') or {}
+    gateway_state = 'OK'
+    worker_state = 'OK' if worker else 'No worker status'
+    session = worker.get('sessionId') or worker.get('activeTorrent') or 'idle'
+    peers = worker.get('peers', 0)
+    active_streams = worker.get('activeStreams', 0)
+
+    xbmcgui.Dialog().ok(
+        'TorrentioTV - Gateway / Worker',
+        f'Gateway: {gateway_state}\\n'
+        f'Worker: {worker_state}\\n'
+        f'Session: {session}\\n'
+        f'Peers: {peers}\\n'
+        f'Active streams: {active_streams}'
+    )
+
+
 def http_post_json(url, payload=None, timeout=3):
     try:
         data = json.dumps(payload or {}).encode('utf-8')
@@ -124,7 +173,8 @@ def main_menu():
         ('Apple TV+ (Thriller)', {'action': 'catalog', 'cat': 'apple'}),
         ('Apple TV+ Series', {'action': 'catalog', 'cat': 'apple_series'}),
         ('Search (Name or IMDb ID)', {'action': 'search'}),
-        ('Settings (Set Server IP)', {'action': 'settings'})
+        ('Check Gateway / Worker', {'action': 'gateway_status'}),
+        ('Settings (Set Gateway URL)', {'action': 'settings'})
     ]
     for label, params in items:
         li = xbmcgui.ListItem(label=label)
@@ -487,6 +537,8 @@ def router():
         )
     elif action == 'play':
         play_stream(params)
+    elif action == 'gateway_status':
+        show_gateway_status()
     elif action == 'settings':
         ADDON.openSettings()
 
