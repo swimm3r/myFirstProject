@@ -47,7 +47,7 @@ Three pieces make up the application:
 flowchart LR
     U["You"] --> K["Kodi<br/>TorrentioTV add-on"]
     K <-->|"JSON API + HTTP video"| G["Node.js Gateway<br/>port 4000"]
-    G <-->|"Local worker API"| W["WebTorrent Worker<br/>127.0.0.1:4001"]
+    G <-->|"HTTP worker API (WORKER_URL)"| W["WebTorrent Worker<br/>LAN IP:4001"]
     W <-->|"Peer-to-peer"| P["Torrent peers"]
     G <-->|"Metadata / streams / subtitles"| E["External catalog services"]
     W --> R[("RAM-backed chunk store")]
@@ -62,7 +62,7 @@ flowchart LR
 | **Gateway** | Public-facing API for Kodi, metadata and stream discovery, subtitle lookup, in-memory caches, playback control and HTTP video proxy |
 | **Worker** | WebTorrent lifecycle, torrent/file selection, RAM-backed piece storage, pre-buffering, rolling download window and byte-range streaming |
 
-The gateway listens on **port 4000** and the worker listens on **127.0.0.1:4001**. The worker is intentionally bound to loopback: Kodi talks to the gateway, not directly to the worker.
+The gateway listens on **0.0.0.0:4000**. The worker listens on **0.0.0.0:4001** by default so a gateway on another computer can reach it. The gateway target is configurable with `WORKER_URL`; Kodi talks only to the gateway, not directly to the worker.
 
 ## What it does
 
@@ -203,17 +203,17 @@ Open the first terminal in the `server/` directory:
 node --expose-gc downloader/worker.js
 ```
 
-The worker listens on `127.0.0.1:4001`. It is an internal service and should not need to be exposed to the LAN.
+By default, the worker listens on `0.0.0.0:4001` so it can accept requests from a separate gateway computer. Override the bind address/port with `WORKER_HOST` and `WORKER_PORT`.
 
 ### 4. Start the gateway
 
-Open a second terminal, also in the `server/` directory:
+If Gateway and Worker run on different computers, start the Gateway with the Worker computer's LAN address:
 
 ```bash
-node gateway/server.js
+WORKER_URL=http://192.168.1.60:4001 node gateway/server.js
 ```
 
-The gateway listens on `0.0.0.0:4000`, making it reachable from Kodi on the local network.
+Replace `192.168.1.60` with the Worker computer's fixed/reserved LAN IP. If both processes run on the same computer, omit `WORKER_URL`; the default `http://127.0.0.1:4001` is used. The Gateway listens on `0.0.0.0:4000`, making it reachable from Kodi.
 
 ### 5. Install the Kodi add-on
 
@@ -236,7 +236,7 @@ Open **TorrentioTV → Settings** in Kodi.
 
 | Setting | Description |
 |---|---|
-| Server IP Address | IP address or hostname of the machine running the gateway |
+| Gateway Server IP / URL | IP address or URL of the computer running the Gateway (port 4000 by default) |
 | Enable debug information on display | Enables the optional live diagnostics overlay |
 | Individual debug fields | Choose which playback, speed, peer, RAM, buffer and graph values appear in the overlay |
 
@@ -248,7 +248,28 @@ Example:
 192.168.1.50
 ```
 
-Use the actual LAN address of your server, not `127.0.0.1`, unless Kodi and the gateway run on the same device.
+Use the actual LAN address of the Gateway computer, not `127.0.0.1`, unless Kodi and the Gateway run on the same device. The Worker address is configured on the Gateway through `WORKER_URL`; Kodi does not connect to the Worker directly.
+
+
+### Separate Gateway and Worker computers
+
+On the **Worker** computer, install `server/` dependencies and start the Worker:
+
+```bash
+cd server
+npm install
+WORKER_HOST=0.0.0.0 WORKER_PORT=4001 node --expose-gc downloader/worker.js
+```
+
+On the **Gateway** computer, install the same server dependencies and start only the Gateway:
+
+```bash
+cd server
+npm install
+WORKER_URL=http://192.168.1.60:4001 node gateway/server.js
+```
+
+Replace `192.168.1.60` with the Worker's LAN IP. Reserve it in DHCP or configure a static address. Allow inbound TCP 4001 on the Worker computer **only from the Gateway computer's IP**; the Worker API has no authentication and must not be exposed to the public internet. Allow TCP 4000 from Kodi devices to the Gateway. Kodi needs only the Gateway IP/URL because all API and video traffic is proxied through it.
 
 ## Using TorrentioTV
 
