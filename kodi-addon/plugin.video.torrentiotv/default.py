@@ -18,14 +18,22 @@ BASE_URL = sys.argv[0]
 
 
 def get_server_url():
-    ip = ADDON.getSetting('rpi_ip').strip()
-    if not ip:
-        ip = '127.0.0.1'
-    if not ip.startswith('http'):
-        ip = 'http://' + ip
-    if ':' not in ip.replace('http://', ''):
-        ip = ip + ':4000'
-    return ip.rstrip('/')
+    """Return the Gateway URL; Kodi never calls the Worker directly."""
+    address = ADDON.getSetting('rpi_ip').strip() or '127.0.0.1'
+    if '://' not in address:
+        address = 'http://' + address
+    parsed = urllib.parse.urlsplit(address)
+    scheme = parsed.scheme or 'http'
+    if scheme not in ('http', 'https') or not parsed.hostname:
+        xbmc.log(f'[TorrentioTV] Invalid Gateway address: {address}', xbmc.LOGERROR)
+        return 'http://127.0.0.1:4000'
+    try:
+        port = parsed.port or (443 if scheme == 'https' else 4000)
+    except ValueError:
+        xbmc.log(f'[TorrentioTV] Invalid Gateway port: {address}', xbmc.LOGERROR)
+        return 'http://127.0.0.1:4000'
+    host = f'[{parsed.hostname}]' if ':' in parsed.hostname else parsed.hostname
+    return f'{scheme}://{host}:{port}'
 
 
 def http_get_json(url, timeout=6):
